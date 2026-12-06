@@ -1,0 +1,31 @@
+[package]
+name = "age-gui"
+version = "0.2.5"
+edition = "2024"
+authors = ["Luis <onematic@icloud.com>"]
+license = "GPL-3.0"
+description = "Graphical frontend for age encryption with signature support"
+
+[dependencies]
+age = { version = "0.11.5", features = ["armor", "ssh"] }
+eframe = "0.37"
+egui = "0.37"
+rfd = "0.15"
+anyhow = "1"
+thiserror = "2"
+secrecy = "0.10"
+zeroize = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+directories = "6"
+image = { version = "0.25", default-features = false, features = ["png"] }
+muda = "0.16"
+
+rodio = "0.19"
+
+rand = "0.8"
+base64 = "0.22"
+argon2 = "0.5"
+aes-gcm = "0.10"
+ed25519-dalek = { version = "2", features = ["rand_core", "digest"] }
+sha2 = "0.10"
