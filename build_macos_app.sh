@@ -7,7 +7,7 @@ set -euo pipefail
 
 APP_NAME="Age-GUI"
 BINARY_NAME="age-gui"
-VERSION="0.2.0"
+VERSION=$(grep '^version' Cargo.toml | head -1 | cut -d'"' -f2)
 BUNDLE_ID="com.age-gui.Age-GUI"
 
 echo "==> Compilando en modo release..."
@@ -31,7 +31,7 @@ chmod +x "${APP_BUNDLE}/Contents/MacOS/${BINARY_NAME}"
 
 # Copiar assets junto al binario (el código ya los busca ahí)
 cp -R assets "${APP_BUNDLE}/Contents/MacOS/"
-cp MANUAL_DE_USO.md "${APP_BUNDLE}/Contents/MacOS/"
+#cp MANUAL_DE_USO.md "${APP_BUNDLE}/Contents/MacOS/"
 
 # Crear icono .icns si es posible (requiere sips + iconutil)
 if command -v sips >/dev/null && command -v iconutil >/dev/null && [[ -f assets/icon-512.png ]]; then

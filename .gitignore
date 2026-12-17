@@ -1,0 +1,49 @@
+# Rust
+/target/
+
+# Distribuciones
+/dist/
+/Ejecutables/
+
+# Binarios e instaladores
+*.exe
+*.msi
+*.AppImage
+*.deb
+*.dmg
+*.wixobj
+*.wixpdb
+
+# Datos de prueba
+/Datos/
+
+# wix
+/wix/
+
+# Residuos macOS
+.DS_Store
+._*
+__MACOSX/
+
+# Copias de seguridad
+*.bak
+*.bk
+*.bck
+*.tmp
+
+# Archivos temporales de Windows
+Thumbs.db
+Desktop.ini
+
+# Archivos locales
+.env
+.env.*
+
+# Archivos de Visual Studio Code
+.vscode/
+
+# Archivos de JetBrains
+.idea/
+
+# Logs
+*.log

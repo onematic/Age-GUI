@@ -21,6 +21,9 @@ impl I18n {
                 paths.push(dir.join("../../assets/i18n").join(&filename));
             }
         }
+        // Instalación de sistema
+        paths.push(PathBuf::from("/usr/share/age-gui/assets/i18n").join(&filename));
+        paths.push(PathBuf::from("/usr/local/share/age-gui/assets/i18n").join(&filename));
         paths
     }
 
@@ -106,7 +109,7 @@ impl I18n {
         #[cfg(windows)]
         {
             #[link(name = "kernel32")]
-            extern "system" {
+            unsafe extern "system" {
                 fn GetUserDefaultLocaleName(buf: *mut u16, size: i32) -> i32;
             }
             let mut buf = [0u16; 85];

@@ -46,7 +46,7 @@ impl AgeGui {
                     }
                 }
 
-                // Barra de progreso
+                // Barra de progreso y botón de cancelar
                 if let Some(p) = self.progress {
                     ui.separator();
                     ui.add(
@@ -54,6 +54,10 @@ impl AgeGui {
                             .show_percentage()
                             .desired_width(140.0),
                     );
+                    if ui.button(self.i18n.tr("b_cancel")).clicked() {
+                        self.request_cancel();
+                        self.status = self.i18n.tr("stat_cancelling");
+                    }
                 }
             });
         });

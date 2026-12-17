@@ -1,5 +1,5 @@
+use crate::ui::SoundKind;
 use crate::ui::AgeGui;
-use crate::ui::zumbido;
 use crate::crypto;
 
 impl AgeGui
@@ -16,13 +16,14 @@ impl AgeGui
                     self.contacts = contacts;
                     self.contacts_path = Some(file.display().to_string());
                     self.status = self.i18n.tr("stat_contacts_loaded");
+                    self.play_sound_kind(SoundKind::Success);
                     self.remember_directory(file.as_path());
 
                     let _ = crypto::autosave_contacts(&self.contacts);
                 }
                 Err(e) => {
                     self.status = format!("{}: {}", self.i18n.tr("error"), self.translate_error(&e.to_string()));
-                    zumbido();
+                    self.play_sound_kind(SoundKind::Error);
                 }
             }
         }
@@ -54,7 +55,7 @@ impl AgeGui
                 }
                 Err(e) => {
                     self.status = format!("{}: {}", self.i18n.tr("error"), self.translate_error(&e.to_string()));
-                    zumbido();
+                    self.play_sound_kind(SoundKind::Error);
                 }
             }
         }
@@ -85,7 +86,7 @@ impl AgeGui
         }
         else {
             self.status = self.i18n.tr("status_nothing");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
         }
     }
 /*      función duplicada; 
@@ -97,7 +98,7 @@ impl AgeGui
         if self.contacts.is_empty()
         {
             self.status = self.i18n.tr("stat_button_nothing");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
             return;
         }
         if !self.edit_contact_name.is_empty()
@@ -136,7 +137,7 @@ impl AgeGui
         else
         {
             self.status = "¿nombre, correo o clave? (al menos uno)".to_string();
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
         }
     }
 */
@@ -145,7 +146,7 @@ impl AgeGui
         self.last_button = self.i18n.tr("b_delet_contact");
         if index >= self.contacts.len() {
             self.status = self.i18n.tr("stat_delet_nothing");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
             return;
         }
 
@@ -195,7 +196,7 @@ impl AgeGui
                 }
                 Err(e) => {
                     self.status = format!("Error: {}", e);
-                    zumbido();
+                    self.play_sound_kind(SoundKind::Error);
                 }
             }
         }

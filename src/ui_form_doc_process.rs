@@ -2,7 +2,6 @@ use crate::ui::AgeGui;
 use crate::ui_file_ops::FileCommand;
 use eframe::egui;
 //use crate::crypto;
-// use crate::ui::zumbido;
 
 impl AgeGui {
     pub(crate) fn draw_doc_process_section(&mut self, ui: &mut egui::Ui) {
@@ -35,7 +34,7 @@ impl AgeGui {
                 ui.label(
                     egui::RichText::new(self.i18n.tr("encryted_with_recipiente"))
                         .italics()
-                        .color(egui::Color32::from_rgb(20, 80, 140)),
+                        .color(egui::Color32::from_rgb(70, 110, 170)),
                 );
                 ui.label(
                     egui::RichText::new(self.i18n.tr("decryted_with_Primary_identity"))
@@ -74,10 +73,30 @@ impl AgeGui {
                         };
                         ui.label(format!("📥 {}", hint));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
-                                .button(format!("📂 {}", self.i18n.tr("b_select_file")))
-                                .clicked()
-                            {
+                            // Botón Carpetas (primero en right-to-left = más a la derecha)
+                            let folder_text = format!("📁 {}", self.i18n.tr("b_folders"));
+                            let folder_fill = if self.folder_mode {
+                                egui::Color32::from_rgb(160, 210, 160)
+                            } else {
+
+                                egui::Color32::from_rgb(150, 120, 120)
+                            };
+                            let folder_btn = egui::Button::new(folder_text)
+                                .corner_radius(0.0)
+                                .fill(folder_fill)
+                                .min_size(egui::vec2(90.0, 22.0));
+                            if ui.add(folder_btn).clicked() {
+                                self.folder_mode = !self.folder_mode;
+                                if self.folder_mode {
+                                    self.show_folder_options_dialog = true;
+                                    self.status = self.i18n.tr("folder_mode_on");
+                                } else {
+                                    self.selected_folder = None;
+                                    self.status = self.i18n.tr("folder_mode_off");
+                                }
+                            }
+                            // Botón Seleccionar (queda a la izquierda del de Carpetas)
+                            if ui.button(format!("{}", self.i18n.tr("b_select_file"))).clicked() {
                                 self.select_file();
                             }
                         });
@@ -93,104 +112,77 @@ impl AgeGui {
                 let passphrase_toggled = ui
                     .checkbox(&mut self.passphrase_mode, self.i18n.tr("passphrase_mode"))
                     .changed();
-                if passphrase_toggled { 
-                    if self.passphrase_mode {
-                        self.drop_recipients_for_passphrase();
-                    } else {
-                        self.status.clear();
-                    }
-                    self.recipient_public_key.clear();
-                    self.recipient_signing_public_key.clear();
-                }
+                if passphrase_toggled { self.passphrase_mm_mr(); }   
                 if self.passphrase_mode {
                     let hint = self.i18n.tr("file_passphrase_hint");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.file_passphrase)
-                            .password(true)
-                            .desired_width(260.0)
-                            .hint_text(hint),
-                    );
+                    ui.add(egui::TextEdit::singleline(&mut self.file_passphrase)
+                        .password(true)
+                        .desired_width(260.0)
+                        .hint_text(hint), );
                 }
                 ui.label("  ");
                 ui.checkbox(&mut self.ascii_armor, self.i18n.tr("ascii_armor"));
             });
-
+            //   inicio de comandos para cifrar y descifrar
             ui.horizontal(|ui| {
-                //   inicio de comandos para cifrar y descifrar
-                if ui
-                    .add_enabled(
-                        self.can_encrypt(),
-                        egui::Button::new(format!("🔒 {}", self.i18n.tr("encrypt")))
-                            .fill(egui::Color32::from_rgb(226, 240, 254)),
-                    )
-                    .clicked()
-                {
-                    self.execute_file_command(FileCommand::Encrypt);
-                }
-                if ui
-                    .add_enabled(
-                        self.can_encrypt() && !self.signing_private_key.as_str().is_empty(),
-                        egui::Button::new(format!("✍️ {}", self.i18n.tr("encrypt_and_sign")))
-                            .fill(egui::Color32::from_rgb(254, 242, 233)),
-                    )
-                    .clicked()
-                {
-                    self.execute_file_command(FileCommand::EncryptAndSign);
-                }
-                if ui
-                    .add_enabled(
-                        self.can_decrypt(),
-                        egui::Button::new(format!("🔓 {}", self.i18n.tr("decrypt")))
-                            .fill(egui::Color32::from_rgb(255, 230, 230)),
-                    )
-                    .clicked()
-                {
-                    self.execute_file_command(FileCommand::Decrypt);
-                }
-                if ui
-                    .add_enabled(
-                        self.progress.is_none()
-                            && !self.selected_file.is_empty()
-                            && !self.signing_private_key.as_str().is_empty(),
-                        egui::Button::new(format!("✒️ {}", self.i18n.tr("sign_only")))
-                            .fill(egui::Color32::from_rgb(245, 245, 220)),
-                    )
-                    .clicked()
-                {
-                    self.execute_file_command(FileCommand::SignOnly);
-                }
-                if ui
-                    .add_enabled(
-                        self.progress.is_none()
-                            && !self.selected_file.is_empty()
-                            && (!self.recipient_signing_public_key.is_empty()
-                                || !self.signing_public_key.is_empty()),
-                        egui::Button::new(format!("✅ {}", self.i18n.tr("verify_signature")))
-                            .fill(egui::Color32::from_rgb(255, 255, 255)),
-                    )
-                    .clicked()
-                {
-                    self.execute_file_command(FileCommand::Verify);
-                }
-                let can_verify = !self.selected_file.is_empty()
-                    && (!self.recipient_signing_public_key.is_empty()
-                        || !self.signing_public_key.is_empty());
-                if ui
-                    .add_enabled(
-                        can_verify,
-                        egui::Button::new(self.i18n.tr("b_find_signing_contact"))
-                            .fill(egui::Color32::from_rgb(255, 255, 255)),
-                    )
-                    .clicked()
-                {
-                    self.find_signing_contact();
-                }
-            }); // final de comandos para cifrar y descifrar
+                if ui.add_enabled(
+                    self.can_encrypt_action(),
+                    egui::Button::new(self.i18n.tr("b_encrypt"))
+                        .fill(egui::Color32::from_rgb(226, 240, 254)),
+                ).clicked()
+                {self.do_encrypt();}
+                
+                if ui.add_enabled(
+                    self.can_encrypt_and_sign_action(),
+                    egui::Button::new(self.i18n.tr("b_encrypt_and_sign"))
+                        .fill(egui::Color32::from_rgb(254, 242, 233)),
+                ).clicked()
+                {self.do_encrypt_and_sign();}
+
+                if ui.add_enabled(
+                    self.can_decrypt_action(),
+                    egui::Button::new(self.i18n.tr("b_decrypt"))
+                        .fill(egui::Color32::from_rgb(255, 230, 230)),
+                ).clicked()
+                {self.do_decrypt();}
+
+                if ui.add_enabled(
+                    self.can_sign_only_action(),
+                    egui::Button::new(self.i18n.tr("b_sign_only"))
+                        .fill(egui::Color32::from_rgb(245, 245, 220)),
+                ).clicked()
+                {self.do_sign_only();}
+
+                if ui.add_enabled(
+                    self.can_verify_action(),
+                    egui::Button::new(self.i18n.tr("b_verify_signature"))
+                        .fill(egui::Color32::WHITE),
+                ).clicked()
+                {self.do_verify();}
+
+                if ui.add_enabled(
+                    self.can_find_signing_contact_action(),
+                    egui::Button::new(self.i18n.tr("b_find_signing_contact"))
+                        .fill(egui::Color32::WHITE),
+                ).clicked()
+                {self.do_find_signing_contact();}
+            });
+            // final de comandos para cifrar y descifrar
         }); // final del marco de documento a tratar        
     }
 
-    /// age -p no lleva destinatarios. Un contacto pasa a modo manual;
+    /// age -p no lleva destinatarios. 
+    /// Un contacto pasa a modo manual;
     /// la selección múltiple queda en 0.
+    pub fn passphrase_mm_mr(&mut self) {
+        if self.passphrase_mode {
+            self.drop_recipients_for_passphrase();
+        } else {
+            self.status.clear();
+        }
+        self.recipient_public_key.clear();
+        self.recipient_signing_public_key.clear();
+    }
     fn drop_recipients_for_passphrase(&mut self) {
         if self.multiple_recipients {
             self.selected_recipient_indices.clear();
@@ -199,15 +191,12 @@ impl AgeGui {
             self.multiple_recipients =false;
             self.manual_mode_auto();
         } else if self.selected_contact != usize::MAX && self.selected_contact < self.contacts.len()
-        {
-            self.manual_mode_auto();
+        { self.manual_mode_auto();
         } 
-         self.status = self.i18n.tr("stat_passphrase_mode");
-    }
-    
-    pub fn manual_mode_auto(&mut self) {
-        if self.selected_contact != usize::MAX && self.selected_contact < self.contacts.len()
-        {
+        self.status = self.i18n.tr("stat_passphrase_mode");
+    }  
+    fn manual_mode_auto(&mut self) {
+        if self.selected_contact != usize::MAX && self.selected_contact < self.contacts.len(){
             self.selected_contact = usize::MAX;
             self.selected_recipient_name.clear();
             self.selected_recipient_email.clear();
@@ -216,4 +205,54 @@ impl AgeGui {
             self.last_button.clear();
         }
     }
+
+    pub fn can_encrypt_action(&self) -> bool {
+        self.can_encrypt()
+    }
+    pub fn can_encrypt_and_sign_action(&self) -> bool {
+        self.can_encrypt()
+            && !self.signing_private_key.is_empty()
+    }
+    pub fn can_decrypt_action(&self) -> bool {
+        self.can_decrypt()
+    }
+    pub fn can_sign_only_action(&self) -> bool {
+        self.progress.is_none()
+            && !self.selected_file.is_empty()
+            && !self.signing_private_key.is_empty()
+    }
+    pub fn can_verify_action(&self) -> bool {
+        !self.selected_file.is_empty()
+            && (!self.recipient_signing_public_key.is_empty()
+                || !self.signing_public_key.is_empty())
+    }
+    pub fn can_find_signing_contact_action(&self) -> bool {
+        self.can_verify_action()
+    }
+
+    pub fn do_encrypt(&mut self) {
+        self.last_button = self.i18n.tr("b_encrypt");
+        self.execute_file_command(FileCommand::Encrypt);
+    }
+    pub fn do_encrypt_and_sign(&mut self) {
+        self.last_button = self.i18n.tr("b_encrypt_and_sign");
+        self.execute_file_command(FileCommand::EncryptAndSign);
+    }
+    pub fn do_decrypt(&mut self) {
+        self.last_button = self.i18n.tr("b_decrypt");
+        self.execute_file_command(FileCommand::Decrypt);
+    }
+    pub fn do_sign_only(&mut self) {
+        self.last_button = self.i18n.tr("b_sign_only");
+        self.execute_file_command(FileCommand::SignOnly);
+    }
+    pub fn do_verify(&mut self) {
+        self.last_button = self.i18n.tr("b_verify_signature");
+        self.execute_file_command(FileCommand::Verify);
+    }
+    pub fn do_find_signing_contact(&mut self) {
+        self.last_button = self.i18n.tr("b_find_signing_contact");
+        self.find_signing_contact();
+    }
+
 }

@@ -1,5 +1,6 @@
+use crate::ui::SoundKind;
 use crate::crypto;
-use crate::ui::{AgeGui, zumbido};
+use crate::ui::AgeGui;
 
 impl AgeGui {
     /// Prueba la identidad principal y cada contacto que tenga clave de firma.
@@ -7,7 +8,7 @@ impl AgeGui {
         self.last_button = self.i18n.tr("b_find_signing_contact");
         if self.selected_file.is_empty() {
             self.status = self.i18n.tr("select_file_first");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
             return;
         }
 
@@ -26,7 +27,7 @@ impl AgeGui {
         }
         if candidates.is_empty() {
             self.status = self.i18n.tr("no_signing_key");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
             return;
         }
 
@@ -37,7 +38,7 @@ impl AgeGui {
                     self.i18n.tr("error"),
                     self.i18n.tr("err_data_file_not_found").replace("{}", &data)
                 );
-                zumbido();
+                self.play_sound_kind(SoundKind::Error);
             }
             Err(LocateFail::MissingSig(sig)) => {
                 self.status = format!(
@@ -45,11 +46,11 @@ impl AgeGui {
                     self.i18n.tr("error"),
                     self.i18n.tr("err_sig_not_found").replace("{}", &sig)
                 );
-                zumbido();
+                self.play_sound_kind(SoundKind::Error);
             }
             Ok(names) if names.is_empty() => {
                 self.status = self.i18n.tr("signer_not_found");
-                zumbido();
+                self.play_sound_kind(SoundKind::Error);
             }
             Ok(names) => {
                 let file = std::path::Path::new(&self.selected_file)
@@ -62,6 +63,7 @@ impl AgeGui {
                     names.join(", "),
                     file
                 );
+                self.play_sound_kind(SoundKind::Success);
             }
         }
     }

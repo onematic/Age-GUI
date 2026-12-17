@@ -6,7 +6,7 @@
 set -euo pipefail
 
 APP_NAME="Age-GUI"
-VERSION="0.2.0"
+VERSION=$(grep '^version' Cargo.toml | head -1 | cut -d'"' -f2)
 APP_BUNDLE="${APP_NAME}.app"
 DMG_NAME="${APP_NAME}-${VERSION}.dmg"
 VOL_NAME="${APP_NAME}"

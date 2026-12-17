@@ -1,4 +1,4 @@
-use crate::ui::zumbido;
+use crate::ui::SoundKind;
 use crate::ui::IdentitySource;
 use crate::ui::AgeGui;
 use crate::crypto;
@@ -59,23 +59,7 @@ impl AgeGui
         }
     }
 
-    /*pub(crate) fn identity_source_text(&self,) 
-    -> (&'static str, egui::Color32)
-    {
-        match self.identity_source
-        {
-            IdentitySource::None =>
-                ("🚫 Sin identidad", egui::Color32::RED,),
-            IdentitySource::Generated => 
-                ("🔑 Identidad generada", egui::Color32::DARK_GREEN,),
-            IdentitySource::AutoLoaded =>
-                ("⚙️ Identidad autoload", egui::Color32::DARK_BLUE,),
-            IdentitySource::PlainFile =>
-                ("📄 Identidad texto plano", egui::Color32::BLACK,),
-            IdentitySource::EncryptedFile =>
-                ("🔐 Identidad cifrada", egui::Color32::DARK_GREEN,),
-        }
-    }*/
+
 pub(crate) fn identity_source_text(
     &self,
 ) -> (String, egui::Color32)
@@ -97,31 +81,73 @@ pub(crate) fn identity_source_text(
 
     pub(crate) fn open_user_manual(&mut self)
     {
-        let candidates = [
-            "MANUAL_DE_USO.md",
-            "assets/MANUAL_DE_USO.md",
-            "../MANUAL_DE_USO.md",
-        ];
-        let mut found: Option<std::path::PathBuf> = None;
-        for c in &candidates {
-            let p = std::path::Path::new(c);
-            if p.exists() {
-                found = Some(p.to_path_buf());
-                break;
-            }
+        // Select manual filename according to the currently selected language
+        let manual_name = match self.i18n.current_lang.as_str() {
+            "es" => "MANUAL_DE_USO.md",
+            "en" => "USER_MANUAL.md",
+            "eo" => "MANUALO.md",
+            _ => "MANUAL_DE_USO.md", // fallback
+        };
+
+        // Prefer language-specific, then common fallbacks
+        let mut search_names = vec![manual_name.to_string()];
+        if manual_name != "MANUAL_DE_USO.md" {
+            search_names.push("MANUAL_DE_USO.md".to_string());
         }
+        if manual_name != "USER_MANUAL.md" {
+            search_names.push("USER_MANUAL.md".to_string());
+        }
+        if manual_name != "MANUALO.md" {
+            search_names.push("MANUALO.md".to_string());
+        }
+
+        let mut found: Option<std::path::PathBuf> = None;
+
+        // 1. Relative to current working directory
+        for name in &search_names {
+            let candidates = [
+                name.clone(),
+                format!("assets/{}", name),
+                format!("../{}", name),
+            ];
+            for c in &candidates {
+                let p = std::path::Path::new(c);
+                if p.exists() {
+                    found = Some(p.to_path_buf());
+                    break;
+                }
+            }
+            if found.is_some() { break; }
+        }
+
+        // 2. Relative to the executable
         if found.is_none() {
             if let Ok(exe) = std::env::current_exe() {
                 if let Some(dir) = exe.parent() {
-                    let p1 = dir.join("MANUAL_DE_USO.md");
-                    let p2 = dir.join("assets").join("MANUAL_DE_USO.md");
-                    let p3 = dir.join("..").join("MANUAL_DE_USO.md");
-                    if p1.exists() { found = Some(p1); }
-                    else if p2.exists() { found = Some(p2); }
-                    else if p3.exists() { found = Some(p3); }
+                    for name in &search_names {
+                        let p1 = dir.join(name);
+                        let p2 = dir.join("assets").join(name);
+                        let p3 = dir.join("..").join(name);
+                        if p1.exists() { found = Some(p1); break; }
+                        else if p2.exists() { found = Some(p2); break; }
+                        else if p3.exists() { found = Some(p3); break; }
+                    }
                 }
             }
         }
+
+        // 3. System installation paths
+        if found.is_none() {
+            for name in &search_names {
+                let p1 = std::path::PathBuf::from("/usr/share/age-gui").join(name);
+                let p2 = std::path::PathBuf::from("/usr/share/age-gui/assets").join(name);
+                let p3 = std::path::PathBuf::from("/usr/local/share/age-gui").join(name);
+                if p1.exists() { found = Some(p1); break; }
+                else if p2.exists() { found = Some(p2); break; }
+                else if p3.exists() { found = Some(p3); break; }
+            }
+        }
+
         match found {
             Some(path) => {
                 let result = if cfg!(target_os = "macos") {
@@ -137,13 +163,86 @@ pub(crate) fn identity_source_text(
                     }
                     _ => {
                         self.status = format!("{}: {}", self.i18n.tr("error"), self.i18n.tr("err_cannot_open_manual"));
-                        zumbido();
+                        self.play_sound_kind(SoundKind::Error);
                     }
                 }
             }
             None => {
-                self.status = format!("{}: {}", self.i18n.tr("error"), self.i18n.tr("err_manual_not_found"));
-                zumbido();
+                self.status = format!("{}: {} ({})", 
+                    self.i18n.tr("error"), 
+                    self.i18n.tr("err_manual_not_found"),
+                    manual_name);
+                self.play_sound_kind(SoundKind::Error);
+            }
+        }
+    }
+
+    pub(crate) fn open_license(&mut self) {
+        let search_names = ["LICENSE.md", "COPYING.md"];
+
+        let mut found: Option<std::path::PathBuf> = None;
+
+        // 1. Relative to current working directory
+        for name in &search_names {
+            let candidates = [
+                name.to_string(),
+                format!("assets/{}", name),
+                format!("../{}", name),
+            ];
+
+            for c in &candidates {
+                let p = std::path::Path::new(c);
+                if p.exists() {
+                    found = Some(p.to_path_buf());
+                    break;
+                }
+            }
+
+            if found.is_some() {
+                break;
+            }
+        }
+
+        // 2. Relative to executable
+        if found.is_none() {
+            if let Ok(exe) = std::env::current_exe() {
+                if let Some(dir) = exe.parent() {
+                    for name in &search_names {
+                        let p1 = dir.join(name);
+                        let p2 = dir.join("assets").join(name);
+
+                        if p1.exists() {
+                            found = Some(p1);
+                            break;
+                        } else if p2.exists() {
+                            found = Some(p2);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        match found {
+            Some(path) => {
+                let result = if cfg!(target_os = "macos") {
+                    std::process::Command::new("open").arg(&path).status()
+                } else if cfg!(target_os = "windows") {
+                    std::process::Command::new("cmd")
+                        .args(["/C", "start", ""])
+                        .arg(&path)
+                        .status()
+                } else {
+                    std::process::Command::new("xdg-open").arg(&path).status()
+                };
+
+                if result.is_ok() {
+                    self.status = format!("{}: {}", self.i18n.tr("ok"), path.display());
+                }
+            }
+            None => {
+                self.status = self.i18n.tr("err_license_not_found");
+                self.play_sound_kind(SoundKind::Error);
             }
         }
     }

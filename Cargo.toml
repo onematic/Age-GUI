@@ -1,14 +1,15 @@
 [package]
 name = "age-gui"
-version = "0.2.5"
-edition = "2024"
-authors = ["Luis <onematic@icloud.com>"]
-license = "GPL-3.0"
+version = "0.3.0"
 description = "Graphical frontend for age encryption with signature support"
+edition = "2024"
+repository = "https://github.com/onematic/Age-GUI"
+license = "GPL-3.0"
+authors = ["Luis <onematic@icloud.com>"]
 
 [dependencies]
 age = { version = "0.11.5", features = ["armor", "ssh"] }
-eframe = "0.37"
+eframe = "0.37" 
 egui = "0.37"
 rfd = "0.15"
 anyhow = "1"
@@ -19,7 +20,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 directories = "6"
 image = { version = "0.25", default-features = false, features = ["png"] }
-muda = "0.16"
 
 rodio = "0.19"
 
@@ -29,3 +29,16 @@ argon2 = "0.5"
 aes-gcm = "0.10"
 ed25519-dalek = { version = "2", features = ["rand_core", "digest"] }
 sha2 = "0.10"
+qrcode = { version = "0.14", default-features = false, features = ["image"] }
+rqrr = "0.7"
+
+[package.metadata.deb]
+assets = [
+    # Origen en tu proyecto -> Destino en el sistema de Debian
+    ["target/release/age-gui", "usr/bin/age-gui", "755"],
+    ["assets/icon-256.png", "usr/share/icons/hicolor/256x256/apps/age-gui.png", "644"],
+    ["assets/*", "usr/share/age-gui/assets/", "644"],
+    ["assets/MANUAL_DE_USO.md", "/usr/share/age-gui/", "644"],
+    ["assets/USER_MANUAL.md", "/usr/share/age-gui/", "644"],
+    ["assets/MANUALO.md", "/usr/share/age-gui/", "644"],
+]

@@ -1,8 +1,8 @@
+use crate::ui::SoundKind;
 use crate::keys::{AgePrivateKey, SigningPrivateKey};
 use crate::ui::AgeGui;
 use eframe::egui;
 use crate::crypto;
-use crate::ui::zumbido;
 
 
 impl AgeGui {
@@ -24,7 +24,7 @@ impl AgeGui {
         { //inicio del marco para sección identidad principal
             ui.set_min_width(ui.available_width());
             ui.add_space(8.0);
-            ui.horizontal(|ui| { // fila para la fabecera de la sección de identidad
+            ui.horizontal(|ui| { // fila para la cabecera de la sección de identidad
                 ui.label(format!("{}"," ".repeat(6)));
                 ui.label(egui::RichText::new(self.i18n.tr("identity_section"))
                     .heading()
@@ -46,7 +46,7 @@ impl AgeGui {
                 ui.style_mut().spacing.icon_spacing = 8.0;
                 // Colores (opcional)
                 let visuals = ui.visuals_mut();
-                visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(120, 120, 255);
+                visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(87,146,227);//120, 120, 255);
                 visuals.widgets.inactive.bg_stroke = egui::Stroke::new(0.5, egui::Color32::from_rgb(90, 255, 90));
                 visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(255, 200, 145);
                 visuals.widgets.active.bg_fill = egui::Color32::from_rgb(30, 100, 180);
@@ -55,7 +55,7 @@ impl AgeGui {
                 visuals.widgets.hovered.fg_stroke = egui::Stroke::new(2.0, egui::Color32::BLACK);
                 visuals.widgets.active.fg_stroke = egui::Stroke::new(2.0, egui::Color32::WHITE);
                 // Color del texto
-                ui.visuals_mut().override_text_color = Some(egui::Color32::from_rgb(0, 0, 255));
+                ui.visuals_mut().override_text_color = Some(egui::Color32::from_rgb(70,110,170));
 
                 // Ahora el checkbox y una ventana modal para recibir la contraseña maestra
                 let old_value = self.encrypt_identity;
@@ -91,8 +91,17 @@ impl AgeGui {
                 {// Exportar claves de la ENTIDAD EMISORA a archivo plano (sin cifrar)
                     self.last_button = self.i18n.tr("b_export_keys");
                     self.status = self.i18n.tr("stat_keys_exported");
-                    zumbido();
+                    self.play_sound_kind(SoundKind::Error);
                     self.export_plain_identity();
+                }
+                if ui.add_enabled(self.can_save_identity(),
+                    egui::Button::new(self.i18n.tr("b_create_my_qr")) ).clicked()
+                {
+                    self.last_button = self.i18n.tr("b_create_my_qr");
+                    self.status = self.i18n.tr("stat_create_my_qr_start");
+                    self.my_qr_name.clear();
+                    self.my_qr_email.clear();
+                    self.show_create_my_qr_dialog = true;
                 }
             } );// final de la fila de comandos para claves del emisor
             ui.add_space(6.0);
@@ -224,7 +233,7 @@ impl AgeGui {
             ui.horizontal(|ui| {  // --- Abrir y guardar identidad cifrada ----
                 ui.label(format!("{}"," ".repeat(26)));
                 if ui.add(egui::Button::new(self.i18n.tr("b_open_encrypted_identity"))
-                    .fill(egui::Color32::from_rgb(60, 180, 80)) )
+                    .fill(egui::Color32::from_rgb(90,190,210)))//60, 180, 80)) )
                     .clicked()
                 { // Cargar claves cifradas de la entidad emisora
                     self.last_button = self.i18n.tr("b_open_encrypted_identity");
@@ -233,7 +242,7 @@ impl AgeGui {
                 ui.label(format!("{}"," ".repeat(8)));
                 if ui.add_enabled(self.can_save_identity(),
                     egui::Button::new(self.i18n.tr("b_save_encrypted_identity"))
-                    .fill(egui::Color32::from_rgb(70, 140, 225)) )
+                    .fill(egui::Color32::from_rgb(90,190,210)))//70, 140, 225)) )
                     .clicked()
                 { // guadar identidad emisora cifrada
                     self.last_button = self.i18n.tr("b_save_encrypted_identity");

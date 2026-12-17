@@ -480,10 +480,14 @@ fn copy_with_progress<R: Read, W: Write>(
     output: &mut W,
     file_len: u64,
     progress_tx: &Option<std::sync::mpsc::Sender<f32>>,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> CryptoResult<()> {
     let mut buffer = [0u8; 64 * 1024];
     let mut total = 0u64;
     loop {
+        if cancel.map(|c| c.load(std::sync::atomic::Ordering::Relaxed)).unwrap_or(false) {
+            return Err(CryptoError::Other("cancelled".into()));
+        }
         let n = input.read(&mut buffer)
             .map_err(|e| CryptoError::Read(format!("{}", e)))?;
         if n == 0 {
@@ -547,6 +551,7 @@ pub fn encrypt_file_with_options(
     armor: bool,
     scrypt_log_n: Option<u8>,
     progress_tx: Option<std::sync::mpsc::Sender<f32>>,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> CryptoResult<()> {
     let encryptor = build_encryptor(recipients, passphrase, scrypt_log_n)?;
 
@@ -569,7 +574,7 @@ pub fn encrypt_file_with_options(
         .map_err(|e| CryptoError::EncryptStart(format!("{}", e)))?;
         let mut output = encryptor.wrap_output(armored)
             .map_err(|e| CryptoError::EncryptStart(format!("{}", e)))?;
-        copy_with_progress(&mut input, &mut output, file_len, &progress_tx)?;
+        copy_with_progress(&mut input, &mut output, file_len, &progress_tx, cancel)?;
         let mut armored = output.finish()
             .map_err(|e| CryptoError::EncryptFinalize(format!("{}", e)))?;
         let mut file = armored.finish()
@@ -578,7 +583,7 @@ pub fn encrypt_file_with_options(
     } else {
         let mut output = encryptor.wrap_output(output_file_handle)
             .map_err(|e| CryptoError::EncryptStart(format!("{}", e)))?;
-        copy_with_progress(&mut input, &mut output, file_len, &progress_tx)?;
+        copy_with_progress(&mut input, &mut output, file_len, &progress_tx, cancel)?;
         let mut file = output.finish()
             .map_err(|e| CryptoError::EncryptFinalize(format!("{}", e)))?;
         file.sync_all().map_err(|e| CryptoError::WriteFinalize(format!("{}", e)))?;
@@ -600,7 +605,7 @@ pub fn encrypt_file_with_progress(
     progress_tx: Option<std::sync::mpsc::Sender<f32>>,
 ) -> CryptoResult<()> 
 {
-    encrypt_file_with_options(input_file, output_file, recipients, None, false, None, progress_tx)
+    encrypt_file_with_options(input_file, output_file, recipients, None, false, None, progress_tx, None)
 }
 
 pub fn encrypt_file( input_file: &str, output_file: &str, recipients: &[String],) 
@@ -624,6 +629,7 @@ pub fn decrypt_file_auto(
     age_identity: Option<&str>,
     passphrase: Option<&str>,
     progress_tx: Option<std::sync::mpsc::Sender<f32>>,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> CryptoResult<()> {
     let input = File::open(input_file)
         .map_err(|e| CryptoError::CannotOpenInput(format!("{}", e)))?;
@@ -674,6 +680,9 @@ pub fn decrypt_file_auto(
     let mut buffer = [0u8; 64 * 1024];
     let mut total_written = 0u64;
     loop {
+        if cancel.map(|c| c.load(std::sync::atomic::Ordering::Relaxed)).unwrap_or(false) {
+            return Err(CryptoError::Other("cancelled".into()));
+        }
         let n = reader.read(&mut buffer)
             .map_err(|e| CryptoError::ReadDecrypted(format!("{}", e)))?;
         if n == 0 { break; }
@@ -705,7 +714,7 @@ pub fn decrypt_file_with_progress(
     progress_tx: Option<std::sync::mpsc::Sender<f32>>,
 ) -> CryptoResult<()> 
 {
-    decrypt_file_auto(input_file, output_file, Some(private_key_str), None, progress_tx)
+    decrypt_file_auto(input_file, output_file, Some(private_key_str), None, progress_tx, None)
 }
 
 /// Firma un archivo con la clave privada de firma Ed25519 (base64).
@@ -1472,6 +1481,7 @@ mod tests {
             true,
             None,
             None,
+            None,
         )
         .unwrap();
         let armored = std::fs::read_to_string(&output).unwrap();
@@ -1481,6 +1491,7 @@ mod tests {
             output.to_str().unwrap(),
             decoded.to_str().unwrap(),
             Some(private.as_str()),
+            None,
             None,
             None,
         )
@@ -1496,6 +1507,7 @@ mod tests {
             true,
             Some(10),
             None,
+            None,
         )
         .unwrap();
         let pass_decoded = dir.join("pass-decoded.txt");
@@ -1505,12 +1517,14 @@ mod tests {
             None,
             Some("correct horse"),
             None,
+            None,
         )
         .unwrap();
         assert_eq!(std::fs::read(&pass_decoded).unwrap(), b"armored secret");
         assert!(decrypt_file_auto(
             pass_out.to_str().unwrap(),
             dir.join("nope.txt").to_str().unwrap(),
+            None,
             None,
             None,
             None,
@@ -1554,3 +1568,68 @@ mod tests {
     }
 }
 
+
+// ─── QR helpers ─────────────────────────────────────────────────────────────
+
+#[derive(Serialize, Deserialize, Debug)]
+pub struct QrContactData {
+    pub name: String,
+    pub email: String,
+    pub age: String,
+    #[serde(default)]
+    pub sign: Option<String>,
+}
+
+pub fn generate_qr_png(data: &str) -> CryptoResult<Vec<u8>> {
+    use qrcode::QrCode;
+    use image::Luma;
+    let code = QrCode::new(data.as_bytes())
+        .map_err(|e| CryptoError::Other(format!("qr_encode: {e}")))?;
+    let image = code.render::<Luma<u8>>()
+        .min_dimensions(384, 384)
+        .build();
+    let mut buf = Vec::new();
+    image::DynamicImage::ImageLuma8(image)
+        .write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png)
+        .map_err(|e| CryptoError::Other(format!("qr_png: {e}")))?;
+    Ok(buf)
+}
+
+pub fn decode_qr_from_image(path: &std::path::Path) -> CryptoResult<String> {
+    let img = image::open(path)
+        .map_err(|e| CryptoError::Other(format!("img_open: {e}")))?
+        .to_luma8();
+    let mut prepared = rqrr::PreparedImage::prepare(img);
+    let grids = prepared.detect_grids();
+    if grids.is_empty() {
+        return Err(CryptoError::Other("qr_not_found".into()));
+    }
+    let mut content = Vec::new();
+    grids[0].decode_to(&mut content)
+        .map_err(|e| CryptoError::Other(format!("qr_decode: {e:?}")))?;
+    String::from_utf8(content)
+        .map_err(|e| CryptoError::Other(format!("qr_utf8: {e}")))
+}
+
+pub fn parse_qr_contact(json: &str) -> CryptoResult<QrContactData> {
+    serde_json::from_str(json)
+        .map_err(|e| CryptoError::Other(format!("qr_json: {e}")))
+}
+
+pub fn make_qr_contact_json(name: &str, email: &str, age: &str, sign: Option<&str>) -> String {
+    let data = QrContactData {
+        name: name.to_string(),
+        email: email.to_string(),
+        age: age.to_string(),
+        sign: sign.map(|s| s.to_string()),
+    };
+    serde_json::to_string(&data).unwrap_or_else(|_| "{}".into())
+}
+
+pub fn sanitize_filename(name: &str) -> String {
+    name.chars()
+        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' })
+        .collect::<String>()
+        .trim()
+        .to_string()
+}

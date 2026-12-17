@@ -65,6 +65,19 @@ pub struct AgeGui
     /// Escribir el .age en ASCII armor.
     pub(crate) ascii_armor: bool,
 
+    /// Modo carpeta: seleccionar y procesar una carpeta completa.
+    pub(crate) folder_mode: bool,
+    /// Mostrar diálogo de opciones de carpeta.
+    pub(crate) show_folder_options_dialog: bool,
+    /// Filtro de extensión (ej. "pdf", "txt"). Vacío = todos.
+    pub(crate) folder_filter_ext: String,
+    /// Excluir archivos ocultos.
+    pub(crate) folder_exclude_hidden: bool,
+    /// Excluir archivos ya cifrados (.age).
+    pub(crate) folder_exclude_encrypted: bool,
+    /// Carpeta de origen seleccionada (cuando folder_mode).
+    pub(crate) selected_folder: Option<String>,
+
     pub(crate) show_delete_contact_dialog: bool,
     pub(crate) contact_pending_delete: Option<usize>,
 
@@ -76,6 +89,10 @@ pub struct AgeGui
     pub(crate) add_contact_signing_key: String,
 
     pub(crate) show_edit_contact_dialog: bool,
+    // QR dialogs
+    pub(crate) show_create_my_qr_dialog: bool,
+    pub(crate) my_qr_name: String,
+    pub(crate) my_qr_email: String,
     pub(crate) edit_contact_index: Option<usize>,
     pub(crate) edit_contact_had_signing: bool,
     pub(crate) edit_dlg_name: String,
@@ -115,35 +132,105 @@ pub struct AgeGui
     pub(crate) progress_rx: Option<std::sync::mpsc::Receiver<f32>>,
     /// Canal para recibir el resultado de la operación en segundo plano.
     pub(crate) job_result_rx: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
+    /// Canal para recibir el nombre del archivo que se está procesando.
+    pub(crate) current_file_rx: Option<std::sync::mpsc::Receiver<String>>,
+    /// Bandera de cancelación cooperativa para operaciones en segundo plano.
+    pub(crate) cancel_flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Archivos elegidos a la vez (uno o varios).
     pub(crate) file_queue: Vec<String>,
     /// Último archivo generado, para abrir su carpeta.
     pub(crate) last_output_path: Option<String>,
     /// Historial reciente de archivos
     pub(crate) recent_files: VecDeque<String>,
+
+    /// Modo de sonidos (Off, ErrorsOnly, SuccessAndErrors, All)
+    pub(crate) sound_mode: SoundMode,
+    /// Fuente de los sonidos: Custom (rodio) o System
+    pub(crate) sound_source: SoundSource,
 }
 
-use rodio::{OutputStream, Sink, source::SineWave};
+use rodio::{OutputStream, Sink, Source, source::SineWave};
 use std::time::Duration;
-use rodio::Source;
 
-/// Emite un breve tono de error sin bloquear la interfaz.
-/// Falla silenciosamente si no hay dispositivo de audio.
-pub(crate) fn zumbido() {
-    /*std::thread::spawn(|| {
+/// Modo de reproducción de sonidos.
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub enum SoundMode {
+    Off,
+    ErrorsOnly,
+    SuccessAndErrors,
+    All,
+}
+
+impl Default for SoundMode {
+    fn default() -> Self { SoundMode::ErrorsOnly }
+}
+
+/// Fuente de los sonidos.
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub enum SoundSource {
+    Custom,   // tonos generados con rodio
+    System,   // beeps del sistema operativo
+}
+
+impl Default for SoundSource {
+    fn default() -> Self { SoundSource::Custom }
+}
+
+/// Tipo de evento sonoro.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum SoundKind {
+    Error,
+    Success,
+    Complete,
+}
+
+/// Carga las preferencias de sonido desde el directorio de configuración.
+fn load_sound_settings() -> (SoundMode, SoundSource) {
+    let path = crypto::config_dir().join("settings.json");
+    if let Ok(content) = std::fs::read_to_string(&path) {
+        if let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) {
+            let mode = json.get("sound_mode")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or(SoundMode::ErrorsOnly);
+            let source = json.get("sound_source")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or(SoundSource::Custom);
+            return (mode, source);
+        }
+    }
+    (SoundMode::ErrorsOnly, SoundSource::Custom)
+}
+
+/// Guarda las preferencias de sonido.
+pub(crate) fn save_sound_settings(mode: SoundMode, source: SoundSource) {
+    let path = crypto::config_dir().join("settings.json");
+    let json = serde_json::json!({
+        "sound_mode": mode,
+        "sound_source": source,
+    });
+    let _ = std::fs::write(path, serde_json::to_string_pretty(&json).unwrap_or_default());
+}
+
+/// Reproduce un tono personalizado con rodio (no bloqueante).
+fn play_custom_tone(freq: f32, duration_ms: u64, amplify: f32) {
+    std::thread::spawn(move || {
         if let Ok((_stream, stream_handle)) = OutputStream::try_default() {
             if let Ok(sink) = Sink::try_new(&stream_handle) {
-                let fuente = SineWave::new(440.0)
-                    .take_duration(Duration::from_millis(300))
-                    .amplify(0.20);
-                sink.append(fuente);
+                let source = SineWave::new(freq)
+                    .take_duration(Duration::from_millis(duration_ms))
+                    .amplify(amplify);
+                sink.append(source);
                 sink.sleep_until_end();
             }
         }
-    });*/
+    });
+}
+
+/// Emite el beep del sistema (comportamiento original de zumbido).
+fn play_system_beep() {
     #[cfg(windows)]{
         #[link(name = "user32")]
-        extern "system" {
+        unsafe extern "system" {
             fn MessageBeep(ty: u32) -> i32;
         }
         unsafe { MessageBeep(0xFFFF_FFFF); }
@@ -151,7 +238,7 @@ pub(crate) fn zumbido() {
 
     #[cfg(target_os = "macos")]{
         #[link(name = "AppKit", kind = "framework")]
-        extern "C" {
+        unsafe extern "C" {
             fn NSBeep();
         }
         unsafe { NSBeep(); }
@@ -187,12 +274,75 @@ pub(crate) fn zumbido() {
     }
 }
 
+/// Función principal de reproducción de sonidos.
+/// Respeta el modo y la fuente configurados.
+pub(crate) fn play_sound(mode: SoundMode, source: SoundSource, kind: SoundKind) {
+    match mode {
+        SoundMode::Off => return,
+        SoundMode::ErrorsOnly if kind != SoundKind::Error => return,
+        SoundMode::SuccessAndErrors if kind == SoundKind::Complete => return,
+        _ => {}
+    }
+
+    match source {
+        SoundSource::Custom => {
+            match kind {
+                SoundKind::Error => {
+                    // Tono bajo + breve pausa + tono bajo (doble)
+                    play_custom_tone(220.0, 180, 0.25);
+                    std::thread::spawn(|| {
+                        std::thread::sleep(Duration::from_millis(220));
+                        play_custom_tone(180.0, 220, 0.22);
+                    });
+                }
+                SoundKind::Success => {
+                    play_custom_tone(880.0, 120, 0.18);
+                }
+                SoundKind::Complete => {
+                    play_custom_tone(660.0, 200, 0.15);
+                }
+            }
+        }
+        SoundSource::System => {
+            // Los beeps del sistema no permiten variar fácilmente el tono;
+            // se emite el beep estándar para cualquier tipo (salvo Off).
+            play_system_beep();
+        }
+    }
+}
+
+/// Compatibilidad: mantiene el nombre antiguo para errores (usa configuración global temporal).
+/// Preferir play_sound desde métodos de AgeGui.
+#[allow(dead_code)]
+pub(crate) fn zumbido() {
+    // Fallback de emergencia si se llama sin contexto de preferencias.
+    // En la práctica todas las llamadas se sustituyen por self.play_sound_kind.
+    play_sound(SoundMode::ErrorsOnly, SoundSource::System, SoundKind::Error);
+}
+
 impl AgeGui 
 {
     pub(crate) fn clear_progress(&mut self) {
         self.progress = None;
         self.progress_rx = None;
         self.job_result_rx = None;
+        self.current_file_rx = None;
+        self.cancel_flag.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Solicita la cancelación de la operación en curso.
+    pub(crate) fn request_cancel(&self) {
+        self.cancel_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Reproduce un sonido según el modo y la fuente configurados.
+    pub(crate) fn play_sound_kind(&self, kind: SoundKind) {
+        play_sound(self.sound_mode, self.sound_source, kind);
+    }
+
+    /// Guarda las preferencias de sonido actuales.
+    pub(crate) fn save_sound_preferences(&self) {
+        save_sound_settings(self.sound_mode, self.sound_source);
     }
 
     pub(crate) fn password_meets_requirements(pw: &str) -> bool
@@ -253,7 +403,7 @@ impl AgeGui
             }
             Err(e) => {
                 self.status = format!("{}: {}", self.i18n.tr("error"), self.translate_error(&e.to_string()));
-                zumbido();
+                self.play_sound_kind(SoundKind::Error);
             }
         }
     }
@@ -293,12 +443,13 @@ impl AgeGui
                 self.identity_source = IdentitySource::EncryptedFile;
                 self.identity_path = Some(path.clone());
                 self.status = self.i18n.tr("stat_encrypted_identity_loaded");
+                self.play_sound_kind(SoundKind::Success);
                 self.autoload_pending = false;
                 self.show_password_dialog = false;
             }
             Err(e) => {
                 self.status = format!("{}: {}", self.i18n.tr("error"), self.translate_error(&e.to_string()));
-                zumbido();
+                self.play_sound_kind(SoundKind::Error);
             }
         }
     }
@@ -377,6 +528,13 @@ impl Default for AgeGui
             passphrase_mode: false,
             file_passphrase: String::new(),
             ascii_armor: false,
+            folder_mode: false,
+            show_folder_options_dialog: false,
+            folder_filter_ext: String::new(),
+            folder_exclude_hidden: true,
+            folder_exclude_encrypted: true,
+            selected_folder: None,
+
 
             show_delete_contact_dialog: false,
 
@@ -389,6 +547,9 @@ impl Default for AgeGui
             add_contact_signing_key: String::new(),
 
             show_edit_contact_dialog: false,
+            show_create_my_qr_dialog: false,
+            my_qr_name: String::new(),
+            my_qr_email: String::new(),
             edit_contact_index: None,
             edit_contact_had_signing: false,
             edit_dlg_name: String::new(),
@@ -428,9 +589,21 @@ impl Default for AgeGui
             progress: None,
             progress_rx: None,
             job_result_rx: None,
+            current_file_rx: None,
+
+            cancel_flag: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+
             file_queue: Vec::new(),
             last_output_path: None,
             recent_files: VecDeque::new(),
+            sound_mode: {
+                let (m, _) = load_sound_settings();
+                m
+            },
+            sound_source: {
+                let (_, s) = load_sound_settings();
+                s
+            },
         }
     }
 } 
@@ -451,18 +624,29 @@ impl eframe::App for AgeGui
                 ctx.request_repaint();
             }
         }
+        if let Some(rx) = &self.current_file_rx {
+            while let Ok(name) = rx.try_recv() {
+                self.status = name;
+                ctx.request_repaint();
+            }
+        }
         let job_result = self.job_result_rx.as_ref().and_then(|rx| rx.try_recv().ok());
         if let Some(result) = job_result {
             match result {
                 Ok(output) => self.note_finished_job(&output),
                 Err(e) => {
-                    self.status = format!("{}: {}", self.i18n.tr("error"), self.translate_error(&e));
-                    zumbido();
+                    if e.contains("cancelled") {
+                        self.status = self.i18n.tr("stat_cancelled");
+                    } else {
+                        self.status = format!("{}: {}", self.i18n.tr("error"), self.translate_error(&e));
+                        self.play_sound_kind(SoundKind::Error);
+                    }
                     self.clear_progress();
                 }
             }
             self.progress_rx = None;
             self.job_result_rx = None;
+            self.current_file_rx = None;
             ctx.request_repaint();
         }
 
@@ -476,35 +660,41 @@ impl eframe::App for AgeGui
 
         ctx.global_style_mut(|style| 
         { // inicio del estilo principal
-            style.visuals.override_text_color = Some(
-                egui::Color32::BLACK);
-            style.spacing.button_padding = 
-                egui::vec2(12.0, 5.0);
-            style.visuals.widgets.inactive.bg_fill = 
-                egui::Color32::from_rgb(255, 228, 120);//(52, 120, 246);
-            style.visuals.widgets.hovered.bg_fill =
-                egui::Color32::from_rgb(255, 228, 120);//(72, 140, 245);
-            style.visuals.widgets.active.bg_fill =
-                egui::Color32::from_rgb(32, 100, 220);
 
-            style.visuals.widgets.inactive.corner_radius =
-                egui::CornerRadius::same(8);
-            style.visuals.widgets.hovered.corner_radius =
-                egui::CornerRadius::same(8);
-            style.visuals.widgets.active.corner_radius =
-                egui::CornerRadius::same(8);
+            let menu_bg = egui::Color32::from_rgb(245, 245, 245);
+            style.visuals.window_fill = menu_bg;
+            style.visuals.panel_fill = menu_bg;
+            style.visuals.faint_bg_color = menu_bg;
+            style.visuals.extreme_bg_color = menu_bg;
 
-            style.visuals.widgets.active.bg_stroke =
-                egui::Stroke::new(0.5, egui::Color32::GREEN);
-            style.visuals.widgets.inactive.bg_stroke =
-                egui::Stroke::new(1.0, egui::Color32::GRAY);
+            style.visuals.widgets.noninteractive.bg_fill = menu_bg; // títulos de ventanas
 
-            style.visuals.widgets.inactive.fg_stroke.color =
-                egui::Color32::BLACK;
-            style.visuals.widgets.hovered.fg_stroke.color =
-                egui::Color32::BLACK;
-            style.visuals.widgets.active.fg_stroke.color =
-               egui::Color32::from_rgb(255, 44, 60);
+            //style.visuals.override_text_color = Some(egui::Color32::BLACK);
+            style.visuals.override_text_color = Some(egui::Color32::from_rgb(44, 64, 79));
+            style.spacing.button_padding = egui::vec2(12.0, 5.0);
+
+            style.visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(255, 228, 120);
+            style.visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(255, 228, 120);
+            style.visuals.widgets.active.bg_fill = egui::Color32::from_rgb(32, 100, 220);
+
+            style.visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(245, 245, 245);
+            style.visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(245, 245, 245);
+            style.visuals.widgets.active.weak_bg_fill = egui::Color32::from_rgb(200, 220, 200);
+
+            style.visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(8);
+            style.visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(8);
+            style.visuals.widgets.active.corner_radius = egui::CornerRadius::same(8);
+
+            style.visuals.widgets.active.bg_stroke = egui::Stroke::new(0.5, egui::Color32::RED);
+            style.visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, egui::Color32::GRAY);
+
+            style.visuals.widgets.inactive.fg_stroke.color = egui::Color32::BLACK;
+            style.visuals.widgets.hovered.fg_stroke.color = egui::Color32::BLACK;
+            style.visuals.widgets.active.fg_stroke.color = egui::Color32::from_rgb(255, 44, 60);
+
+            style.visuals.widgets.open.bg_fill = egui::Color32::from_rgb(52, 120, 246);
+            style.visuals.widgets.open.weak_bg_fill = egui::Color32::from_rgb(210, 210, 205);
+
         }); // final de estilo global
 
         // Forzar fondo claro de la ventana para evitar franjas
@@ -519,8 +709,15 @@ impl eframe::App for AgeGui
             .show(ui, |ui| 
         { 
 
+            let is_focused = ui.ctx().input(|i| i.focused);
+            let menu_bg = if is_focused {
+                egui::Color32::from_rgb(222, 224, 226)
+            } else {
+                // Atenuado aproximado al perder el foco (ajusta el factor a tu gusto)
+                egui::Color32::from_rgb(237, 239, 241)
+            };
             let menu_frame = egui::Frame::new()
-                 .fill(egui::Color32::from_rgb(245, 245, 245))
+                 .fill(menu_bg)
                  .inner_margin(egui::Margin::symmetric(4, 2));
             menu_frame.show(ui, |ui| {
                 self.draw_menu(ui);
@@ -615,6 +812,12 @@ impl eframe::App for AgeGui
         if self.show_edit_contact_dialog
         {//---- Diálogo para editar contacto existente
             self.show_edit_contact_dialog(&ctx);
+        }
+        if self.show_create_my_qr_dialog {
+            self.show_create_my_qr_dialog(&ctx);
+        }
+        if self.show_folder_options_dialog {
+            self.show_folder_options_dialog(&ctx);
         }
     }
 }

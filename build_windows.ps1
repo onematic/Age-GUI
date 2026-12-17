@@ -6,7 +6,7 @@ $ErrorActionPreference = "Stop"
 
 $AppName     = "Age-GUI"
 $BinaryName  = "age-gui"
-$Version     = "0.2.0"
+$Version     = (Select-String '^version\s*=' Cargo.toml).Line -replace '.*"([^"]+)".*', '$1'
 $DistDir     = "dist\$AppName"
 
 Write-Host "==> Compilando en modo release..." -ForegroundColor Cyan

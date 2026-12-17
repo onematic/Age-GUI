@@ -1,7 +1,7 @@
+use crate::ui::SoundKind;
 use crate::keys::{AgePublicKey, AgePrivateKey, SigningPublicKey, SigningPrivateKey};
 use crate::ui::IdentitySource;
 use crate::ui::AgeGui;
-use crate::ui::zumbido;
 use crate::crypto;
 use secrecy::ExposeSecret;
 
@@ -15,7 +15,7 @@ impl AgeGui
                 // Verificación defensiva de coherencia
                 if !crypto::key_pair_matches(&pub_key, &priv_key) {
                     self.status = format!("{}: {}", self.i18n.tr("error"), self.i18n.tr("err_generated_pair_incoherent"));
-                    zumbido();
+                    self.play_sound_kind(SoundKind::Error);
                     return;
                 }
                 self.public_key = pub_key;
@@ -38,7 +38,7 @@ impl AgeGui
             }
             Err(e) => {
                 self.status = format!("{}: {}", self.i18n.tr("error"), self.translate_error(&e.to_string()));
-                zumbido();
+                self.play_sound_kind(SoundKind::Error);
             }
         }
     }
@@ -68,7 +68,7 @@ impl AgeGui
                 }
                 Err(e) => {
                     self.status = format!("{}: {}", self.i18n.tr("error"), self.translate_error(&e.to_string()));
-                    zumbido();
+                    self.play_sound_kind(SoundKind::Error);
                 }
             }
         } else
@@ -100,7 +100,7 @@ impl AgeGui
                 }
                 Err(e) => {
                     self.status = format!("{}: {}", self.i18n.tr("error"), self.translate_error(&e.to_string()));
-                    zumbido();
+                    self.play_sound_kind(SoundKind::Error);
                 }
             }
         } else
@@ -151,7 +151,7 @@ impl AgeGui
                         }
                         Err(e) => {
                             self.status = format!("{}: {}", self.i18n.tr("error"), self.translate_error(&e.to_string()));
-                            zumbido();
+                            self.play_sound_kind(SoundKind::Error);
                         }
                     }
                 }
@@ -161,7 +161,7 @@ impl AgeGui
                 if !self.has_valid_master_password()
                 {
                     self.status = self.i18n.tr("stat_master_password_valid_required");
-                    zumbido();
+                    self.play_sound_kind(SoundKind::Error);
                     return;
                 }
                 if let Some(path) = &self.identity_path
@@ -182,7 +182,7 @@ impl AgeGui
 
                         Err(e) => {
                             self.status = format!("{}: {}", self.i18n.tr("error"), self.translate_error(&e.to_string()));
-                            zumbido();
+                            self.play_sound_kind(SoundKind::Error);
                         }
                     }
                 }
@@ -202,7 +202,7 @@ impl AgeGui
                          }
                         Err(e) => {
                             self.status = format!("{}: {}", self.i18n.tr("error"), self.translate_error(&e.to_string()));
-                            zumbido();
+                            self.play_sound_kind(SoundKind::Error);
                         }
                     }
                 }
@@ -211,7 +211,7 @@ impl AgeGui
                 if self.encrypt_identity && !self.has_valid_master_password()
                 { 
                     self.status = self.i18n.tr("stat_master_password_valid_required");
-                    zumbido();
+                    self.play_sound_kind(SoundKind::Error);
                     return;
                 }
                 if self.encrypt_identity
@@ -240,7 +240,7 @@ impl AgeGui
                             }
                             Err(e) => {
                                 self.status = format!("{}: {}", self.i18n.tr("error"), self.translate_error(&e.to_string()));
-                                zumbido();
+                                self.play_sound_kind(SoundKind::Error);
                             }
                         }
                     } else
@@ -271,7 +271,7 @@ impl AgeGui
                             }
                             Err(e) => {
                                 self.status = format!("{}: {}", self.i18n.tr("error"), self.translate_error(&e.to_string()));
-                                zumbido();
+                                self.play_sound_kind(SoundKind::Error);
                             }
                         }
                     } else {
@@ -282,7 +282,7 @@ impl AgeGui
 
             IdentitySource::None => {
                 self.status = self.i18n.tr("stat_no_identity_loaded");
-                zumbido();
+                self.play_sound_kind(SoundKind::Error);
             }
         }
         self.autosave_current_identity();
@@ -293,7 +293,7 @@ impl AgeGui
         if !self.encrypt_identity
         {
             self.status = self.i18n.tr("stat_enable_master_password");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
             return;
         }
 
@@ -321,7 +321,7 @@ impl AgeGui
                 }
                 Err(e) => {
                     self.status = format!("{}: {}", self.i18n.tr("error"), self.translate_error(&e.to_string()));
-                    zumbido();
+                    self.play_sound_kind(SoundKind::Error);
                 }
             }
         } else
@@ -335,13 +335,13 @@ impl AgeGui
         if !self.has_valid_master_password()
         {
             self.status = self.i18n.tr("stat_master_password_valid_required");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
             return;
         }
         if !self.encrypt_identity
         {
             self.status = self.i18n.tr("stat_master_password_activate");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
             return;
         }
 
@@ -368,7 +368,7 @@ impl AgeGui
                 }
                 Err(e) => {
                     self.status = format!("{}: {}", self.i18n.tr("error"), self.translate_error(&e.to_string()));
-                    zumbido();
+                    self.play_sound_kind(SoundKind::Error);
                 }
             }
         } else
@@ -392,7 +392,7 @@ impl AgeGui
             if !self.has_valid_master_password()
             {
                 self.status = self.i18n.tr("stat_master_password_valid_required");
-                zumbido();
+                self.play_sound_kind(SoundKind::Error);
                 return;
             }
             match crypto::autosave_identity_json(
@@ -413,7 +413,7 @@ impl AgeGui
                 Err(e) =>
                 {
                     self.status = format!("{}: {}", self.i18n.tr("error"), self.translate_error(&e.to_string()));
-                    zumbido();
+                    self.play_sound_kind(SoundKind::Error);
                 }
             }
         }
@@ -436,7 +436,7 @@ impl AgeGui
                 Err(e) =>
                 {
                     self.status = format!("{}: {}", self.i18n.tr("error"), self.translate_error(&e.to_string()));
-                    zumbido();
+                    self.play_sound_kind(SoundKind::Error);
                 }
             }
         }

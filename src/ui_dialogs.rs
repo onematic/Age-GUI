@@ -1,5 +1,5 @@
+use crate::ui::SoundKind;
 use crate::ui::AgeGui;
-use crate::ui::zumbido;
 use crate::crypto;
 
 impl AgeGui
@@ -14,26 +14,26 @@ impl AgeGui
                 return;
             }
         }
-        self.last_button = self.i18n.tr("accept");
+        self.last_button = self.i18n.tr("b_accept");
 
         if self.password_input.trim().is_empty()
             || self.confirm_password_input.trim().is_empty()
         {
             self.status = self.i18n.tr("status_input_pwm");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
             return;
         }
         if self.password_input
             != self.confirm_password_input
         {
             self.status = self.i18n.tr("status_no_match");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
             return;
         }
         if !self.has_valid_password_input()
         {
             self.status = self.i18n.tr("staus_no_requirements");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
             return;
         }
         // Confirmar y mover a SecretString; limpiar entradas temporales
@@ -46,7 +46,7 @@ impl AgeGui
     }
     fn cancel_master_password( &mut self,)
     { // comando cancelar de la ventana modal
-        self.last_button = self.i18n.tr("cancel");
+        self.last_button = self.i18n.tr("b_cancel");
         self.status.clear();
         self.encrypt_identity = false;
         self.password_input.clear();
@@ -115,10 +115,10 @@ impl AgeGui
             {
                 let enter_pressed = ctx.input(|i| 
                     i.key_pressed(egui::Key::Enter) );
-                if ui.button(self.i18n.tr("accept")).clicked() || enter_pressed
+                if ui.button(self.i18n.tr("b_accept")).clicked() || enter_pressed
                 { self.accept_master_password();
                 }
-                if ui.button(self.i18n.tr("cancel")).clicked()
+                if ui.button(self.i18n.tr("b_cancel")).clicked()
                 { self.cancel_master_password();
                 }
             });
@@ -300,24 +300,24 @@ impl AgeGui
             && self.add_contact_signing_key.trim().is_empty()
         {
             self.status = self.i18n.tr("status_nothing");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
             return;
         }
         if self.add_contact_name.trim().is_empty() {
             self.status = self.i18n.tr("status_name_required");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
             return;
         }
         if !crypto::validate_recipient_key(&self.add_contact_public_key).is_ok() {
             self.status = self.i18n.tr("status_key_public_invalid");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
             return;
         }
         if !self.add_contact_signing_key.trim().is_empty()
             && !crypto::validate_signing_public_key(&self.add_contact_signing_key).is_ok()
         {
             self.status = self.i18n.tr("status_key_sig_invalid");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
             return;
         }
 
@@ -428,29 +428,29 @@ impl AgeGui
             && self.edit_dlg_signing_key.trim().is_empty()
         {
             self.status = self.i18n.tr("status_edit_delet");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
             return;
         }
         if self.edit_dlg_name.trim().is_empty() {
             self.status = self.i18n.tr("status_edit_name_required");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
             return;
         }
         if !crypto::validate_recipient_key(&self.edit_dlg_public_key).is_ok() {
             self.status = self.i18n.tr("status_edit_key_public_invalid");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
             return;
         }
 
         let signing_empty = self.edit_dlg_signing_key.trim().is_empty();
         if self.edit_contact_had_signing && signing_empty {
             self.status = self.i18n.tr("status_edit_key_sig_absent");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
             return;
         }
         if !signing_empty && !crypto::validate_signing_public_key(&self.edit_dlg_signing_key).is_ok() {
             self.status = self.i18n.tr("status_edit_key_sig_invalid");
-            zumbido();
+            self.play_sound_kind(SoundKind::Error);
             return;
         }
 
@@ -487,6 +487,132 @@ impl AgeGui
                     }
                     if ui.button(self.i18n.tr("b_cancel")).clicked() {
                         self.show_exit_dialog = false;
+                    }
+                });
+            });
+    }
+
+    pub(crate) fn show_create_my_qr_dialog(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.last_button = self.i18n.tr("b_cancel");
+            self.status = "-".to_string();
+            self.show_create_my_qr_dialog = false;
+            return;
+        }
+        let enter_pressed = ctx.input(|i| i.key_pressed(egui::Key::Enter));
+
+        egui::Window::new(self.i18n.tr("create_my_qr_dialog"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.label(self.i18n.tr("lbl_create_my_qr"));
+                ui.separator();
+
+                const LABEL_WIDTH: f32 = 110.0;
+                ui.horizontal(|ui| {
+                    ui.add_sized([LABEL_WIDTH, 18.0], egui::Label::new(self.i18n.tr("lbl_new_name")));
+                    ui.add(egui::TextEdit::singleline(&mut self.my_qr_name)
+                        .desired_width(400.0)
+                        .min_size(egui::vec2(0.0, 22.0)));
+                });
+                ui.horizontal(|ui| {
+                    ui.add_sized([LABEL_WIDTH, 18.0], egui::Label::new(self.i18n.tr("lbl_new_email")));
+                    ui.add(egui::TextEdit::singleline(&mut self.my_qr_email)
+                        .desired_width(400.0)
+                        .min_size(egui::vec2(0.0, 22.0)));
+                });
+
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button(self.i18n.tr("b_accept")).clicked() || enter_pressed {
+                        self.do_create_my_qr();
+                        self.show_create_my_qr_dialog = false;
+                    }
+                    if ui.button(self.i18n.tr("b_cancel")).clicked() {
+                        self.show_create_my_qr_dialog = false;
+                        //self.status = "-".to_string();
+                        self.status = self.i18n.tr("stat_command_cancel");
+                    }
+                });
+            });
+    }
+
+    fn do_create_my_qr(&mut self) {
+        let name = self.my_qr_name.trim().to_string();
+        let email = self.my_qr_email.trim().to_string();
+        if name.is_empty() {
+            self.status = self.i18n.tr("err_name_required");
+            self.play_sound_kind(SoundKind::Error);
+            return;
+        }
+        let age = self.public_key.as_str().to_string();
+        let sign = if self.signing_public_key.is_empty() { None } else { Some(self.signing_public_key.as_str()) };
+        let json = crypto::make_qr_contact_json(&name, &email, &age, sign);
+        match crypto::generate_qr_png(&json) {
+            Ok(png) => {
+                let default_name = format!("{}.png", crypto::sanitize_filename(&name));
+                if let Some(path) = self.file_dialog()
+                    .set_file_name(&default_name)
+                    .add_filter("PNG", &["png"])
+                    .save_file()
+                {
+                    if std::fs::write(&path, png).is_ok() {
+                        self.status = self.i18n.tr("stat_qr_identity_created");
+                    } else {
+                        self.status = self.i18n.tr("err_write");
+                        self.play_sound_kind(SoundKind::Error);
+                    }
+                } else {
+                    self.status = self.i18n.tr("stat_command_cancel");
+                }
+            }
+            Err(e) => {
+                self.status = format!("{}: {}", self.i18n.tr("error"), e);
+                self.play_sound_kind(SoundKind::Error);
+            }
+        }
+    }
+
+    pub(crate) fn show_folder_options_dialog(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.last_button = self.i18n.tr("b_cancel");
+            self.folder_mode = false;
+            self.show_folder_options_dialog = false;
+            self.status = self.i18n.tr("folder_mode_off");
+            return;
+        }
+        let enter_pressed = ctx.input(|i| i.key_pressed(egui::Key::Enter));
+
+        egui::Window::new(self.i18n.tr("folder_options_title"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.label(self.i18n.tr("folder_filter_label"));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.folder_filter_ext)
+                        .hint_text("pdf")
+                        .desired_width(140.0),
+                );
+                ui.add_space(6.0);
+                ui.checkbox(
+                    &mut self.folder_exclude_hidden,
+                    self.i18n.tr("folder_exclude_hidden"),
+                );
+                ui.checkbox(
+                    &mut self.folder_exclude_encrypted,
+                    self.i18n.tr("folder_exclude_encrypted"),
+                );
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ui.button(self.i18n.tr("b_accept")).clicked() || enter_pressed {
+                        self.show_folder_options_dialog = false;
+                    }
+                    if ui.button(self.i18n.tr("b_cancel")).clicked() {
+                        self.folder_mode = false;
+                        self.show_folder_options_dialog = false;
+                        self.status = self.i18n.tr("folder_mode_off");
                     }
                 });
             });

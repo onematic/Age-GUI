@@ -1,184 +1,186 @@
 # build_windows_installer.ps1
-# Genera un instalador MSI o Setup.exe para Age-GUI en Windows
-# Requisitos previos: ejecutar primero build_windows.ps1
-# Opciones:
-#   1. WiX Toolset  (produce .msi)  -> https://wixtoolset.org/
-#   2. Inno Setup   (produce setup.exe) -> https://jrsoftware.org/isinfo.php
-#   3. cargo-wix    (produce .msi, integra con Cargo)
+# Construye el MSI de Age-GUI utilizando WiX Toolset 7
+# Ejecutar previamente build_windows.ps1
 
 $ErrorActionPreference = "Stop"
 
-$AppName    = "Age-GUI"
+$AppName = "Age-GUI"
 $BinaryName = "age-gui"
-$Version    = "0.2.0"
-$DistDir    = "dist\$AppName"
-$OutputDir  = "dist"
 
-if (-not (Test-Path "$DistDir\$BinaryName.exe")) {
-    Write-Error "Error: no se encontró $DistDir\$BinaryName.exe"
-    Write-Host "Ejecuta primero: .\build_windows.ps1"
-    exit 1
+# Directorio del proyecto
+Set-Location $PSScriptRoot
+
+# Obtener version desde Cargo.toml
+$Version = (
+    Select-String -Path "Cargo.toml" `
+        -Pattern '^\s*version\s*=\s*"([^"]+)"' |
+    Select-Object -First 1
+).Matches.Groups[1].Value
+
+$DistDir = Join-Path $PSScriptRoot "dist\Age-GUI"
+$OutputDir = Join-Path $PSScriptRoot "dist"
+
+$ExeFile = Join-Path $DistDir "$BinaryName.exe"
+$ManualFile = Join-Path $DistDir "MANUAL_DE_USO.md"
+$AssetsDir = Join-Path $DistDir "assets"
+
+$WxsFile = Join-Path $OutputDir "Age-GUI.wxs"
+$MsiFile = Join-Path $OutputDir "$AppName-$Version.msi"
+
+Write-Host "==> Preparando instalador de $AppName v$Version" `
+    -ForegroundColor Cyan
+
+# Comprobar ejecutable
+if (-not (Test-Path $ExeFile)) {
+    throw "No existe $ExeFile. Ejecuta primero build_windows.ps1"
 }
 
-Write-Host "==> Preparando instalador de $AppName v$Version" -ForegroundColor Cyan
-
-# ─────────────────────────────────────────────────────────────
-# Método 1: cargo-wix (recomendado si está instalado)
-# ─────────────────────────────────────────────────────────────
-if (Get-Command cargo-wix -ErrorAction SilentlyContinue) {
-    Write-Host "Usando cargo-wix..." -ForegroundColor Green
-    cargo wix init --force 2>$null
-    # Ajustar el main.rs o usar el generador por defecto
-    cargo wix --nocapture
-    Write-Host "==> MSI generado (busca en target\wix o dist)" -ForegroundColor Green
-    exit 0
+# Comprobar recursos
+if (-not (Test-Path $AssetsDir)) {
+    throw "No existe el directorio de recursos: $AssetsDir"
 }
 
-# ─────────────────────────────────────────────────────────────
-# Método 2: WiX Toolset (candle + light)
-# ─────────────────────────────────────────────────────────────
-$candle = Get-Command candle.exe -ErrorAction SilentlyContinue
-$light  = Get-Command light.exe  -ErrorAction SilentlyContinue
+# Detectar WiX
+$WixCmd = Get-Command wix.exe -ErrorAction SilentlyContinue
 
-if ($candle -and $light) {
-    Write-Host "Usando WiX Toolset (candle/light)..." -ForegroundColor Green
+if (-not $WixCmd) {
+    throw "WiX Toolset no está instalado o no está en PATH."
+}
 
-    $WxsFile = "$OutputDir\Age-GUI.wxs"
-    $MsiFile = "$OutputDir\$AppName-$Version.msi"
+Write-Host "WiX Toolset encontrado:" -ForegroundColor Green
+& $WixCmd.Source --version
 
-    # Generar archivo WiX mínimo
-    @"
+# Crear carpeta dist si no existe
+New-Item -ItemType Directory -Force -Path $OutputDir |
+    Out-Null
+
+# Documento opcional
+$ManualComponent = ""
+
+if (Test-Path $ManualFile) {
+    $ManualComponent = @"
+      <Component Id="Manual" Guid="*">
+        <File Source="$ManualFile" KeyPath="yes" />
+      </Component>
+"@
+}
+
+# Eliminar archivos residuales de macOS
+Write-Host "Limpiando archivos de macOS..." -ForegroundColor Cyan
+
+$BasuraMac = Get-ChildItem -LiteralPath $DistDir -Recurse -Force |
+    Where-Object {
+        $_.Name -like "._*" -or
+        $_.Name -eq ".DS_Store" -or
+        $_.Name -eq "__MACOSX"
+    }
+
+$BasuraMac |
+    Sort-Object FullName -Descending |
+    Remove-Item -Recurse -Force
+
+Write-Host "Archivos residuales eliminados: $($BasuraMac.Count)"
+
+# Generar archivo WiX 7
+$WxsContent = @"
 <?xml version="1.0" encoding="UTF-8"?>
-<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="$AppName" Language="1033" Version="$Version.0" Manufacturer="Age-GUI" UpgradeCode="A1B2C3D4-E5F6-7890-ABCD-EF1234567890">
-    <Package InstallerVersion="200" Compressed="yes" InstallScope="perMachine" />
-    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+
+  <Package
+      Name="$AppName"
+      Manufacturer="Age-GUI"
+      Version="$Version"
+      Language="1034"
+      Scope="perMachine"
+      UpgradeCode="A1B2C3D4-E5F6-7890-ABCD-EF1234567890">
+
+    <MajorUpgrade
+        DowngradeErrorMessage="Ya existe una versión más reciente instalada." />
+
     <MediaTemplate EmbedCab="yes" />
 
-    <Directory Id="TARGETDIR" Name="SourceDir">
-      <Directory Id="ProgramFilesFolder">
-        <Directory Id="INSTALLFOLDER" Name="$AppName">
-          <Component Id="MainExecutable" Guid="*">
-            <File Id="AgeGuiExe" Source="$DistDir\$BinaryName.exe" KeyPath="yes" />
-          </Component>
-          <Component Id="ManualMd" Guid="*">
-            <File Id="ManualMdFile" Source="$DistDir\MANUAL_DE_USO.md" />
-          </Component>
-          <Directory Id="AssetsDir" Name="assets">
-            <Component Id="AssetsComponent" Guid="*">
-              <File Id="Icon256" Source="$DistDir\assets\icon-256.png" />
-              <File Id="Icon512" Source="$DistDir\assets\icon-512.png" />
-              <Directory Id="I18nDir" Name="i18n">
-                <Component Id="I18nComponent" Guid="*">
-                  <File Id="EsJson" Source="$DistDir\assets\i18n\es.json" />
-                  <File Id="EnJson" Source="$DistDir\assets\i18n\en.json" />
-                  <File Id="EoJson" Source="$DistDir\assets\i18n\eo.json" />
-                </Component>
-              </Directory>
-            </Component>
-          </Directory>
-        </Directory>
-      </Directory>
-      <Directory Id="ProgramMenuFolder">
-        <Directory Id="ApplicationProgramsFolder" Name="$AppName">
-          <Component Id="ApplicationShortcut" Guid="*">
-            <Shortcut Id="ApplicationStartMenuShortcut"
-                      Name="$AppName"
-                      Description="Cifrado de archivos con age"
-                      Target="[#AgeGuiExe]"
-                      WorkingDirectory="INSTALLFOLDER" />
-            <RemoveFolder Id="CleanUpShortCut" Directory="ApplicationProgramsFolder" On="uninstall" />
-            <RegistryValue Root="HKCU" Key="Software\$AppName" Name="installed" Type="integer" Value="1" KeyPath="yes" />
-          </Component>
-        </Directory>
-      </Directory>
-    </Directory>
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="$AppName" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder" />
 
     <Feature Id="MainFeature" Title="$AppName" Level="1">
-      <ComponentRef Id="MainExecutable" />
-      <ComponentRef Id="ManualMd" />
-      <ComponentRef Id="AssetsComponent" />
-      <ComponentRef Id="I18nComponent" />
-      <ComponentRef Id="ApplicationShortcut" />
+      <ComponentGroupRef Id="AppFiles" />
     </Feature>
-  </Product>
+
+  </Package>
+
+  <Fragment>
+
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+
+      <Component Id="MainExecutable" Guid="*">
+
+        <File
+            Id="AgeGuiExe"
+            Source="$ExeFile"
+            KeyPath="yes" />
+
+        <Shortcut
+            Id="StartMenuShortcut"
+            Directory="ProgramMenuFolder"
+            Name="$AppName"
+            Description="Cifrado de archivos con age"
+            Target="[#AgeGuiExe]"
+            WorkingDirectory="INSTALLFOLDER" />
+
+      </Component>
+
+$ManualComponent
+
+        <Files
+            Directory="INSTALLFOLDER"
+            Subdirectory="assets"
+            Include="$AssetsDir\**">
+        </Files>
+
+    </ComponentGroup>
+
+  </Fragment>
+
 </Wix>
-"@ | Out-File -FilePath $WxsFile -Encoding UTF8
+"@
 
-    Push-Location $OutputDir
-    try {
-        & candle.exe "Age-GUI.wxs" -o "Age-GUI.wixobj"
-        & light.exe  "Age-GUI.wixobj" -o "$AppName-$Version.msi" -ext WixUIExtension
-        Write-Host "==> MSI creado: $MsiFile" -ForegroundColor Green
-    } finally {
-        Pop-Location
-    }
-    exit 0
+# Guardar XML en UTF-8
+$Utf8 = New-Object System.Text.UTF8Encoding($true)
+
+[System.IO.File]::WriteAllText(
+    $WxsFile,
+    $WxsContent,
+    $Utf8
+)
+
+Write-Host "Archivo WiX generado: $WxsFile" `
+    -ForegroundColor Cyan
+
+# Compilar MSI
+Write-Host "==> Construyendo MSI..." `
+    -ForegroundColor Cyan
+
+& $WixCmd.Source build $WxsFile -arch x64 -o $MsiFile
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Error al construir el MSI con WiX."
 }
 
-# ─────────────────────────────────────────────────────────────
-# Método 3: Inno Setup (setup.exe)
-# ─────────────────────────────────────────────────────────────
-$iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
-if (-not $iscc) {
-    $iscc = Get-Command "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" -ErrorAction SilentlyContinue
+if (-not (Test-Path $MsiFile)) {
+    throw "WiX no generó el archivo MSI esperado."
 }
 
-if ($iscc) {
-    Write-Host "Usando Inno Setup..." -ForegroundColor Green
-
-    $IssFile = "$OutputDir\Age-GUI.iss"
-    @"
-[Setup]
-AppId={{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}
-AppName=$AppName
-AppVersion=$Version
-AppPublisher=Age-GUI
-DefaultDirName={autopf}\$AppName
-DefaultGroupName=$AppName
-OutputDir=$OutputDir
-OutputBaseFilename=$AppName-$Version-Setup
-Compression=lzma2
-SolidCompression=yes
-WizardStyle=modern
-SetupIconFile=assets\icon-256.png
-UninstallDisplayIcon={app}\$BinaryName.exe
-
-[Files]
-Source: "$DistDir\$BinaryName.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "$DistDir\MANUAL_DE_USO.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "$DistDir\assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
-
-[Icons]
-Name: "{group}\$AppName"; Filename: "{app}\$BinaryName.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\$AppName"; Filename: "{app}\$BinaryName.exe"; WorkingDir: "{app}"
-
-[Run]
-Filename: "{app}\$BinaryName.exe"; Description: "Ejecutar $AppName"; Flags: nowait postinstall skipifsilent
-"@ | Out-File -FilePath $IssFile -Encoding UTF8
-
-    & $iscc.Source $IssFile
-    Write-Host "==> Setup.exe creado en $OutputDir" -ForegroundColor Green
-    exit 0
-}
-
-# ─────────────────────────────────────────────────────────────
-# Ninguna herramienta encontrada
-# ─────────────────────────────────────────────────────────────
 Write-Host ""
-Write-Host "No se encontró ninguna herramienta de instalación." -ForegroundColor Yellow
-Write-Host ""
-Write-Host "Opciones recomendadas:"
-Write-Host "  1. cargo-wix (más sencillo):"
-Write-Host "     cargo install cargo-wix"
-Write-Host "     Luego vuelve a ejecutar este script."
-Write-Host ""
-Write-Host "  2. WiX Toolset (oficial de Microsoft para MSI):"
-Write-Host "     https://wixtoolset.org/releases/"
-Write-Host "     Instala WiX y añade candle.exe/light.exe al PATH."
-Write-Host ""
-Write-Host "  3. Inno Setup (produce setup.exe, muy popular):"
-Write-Host "     https://jrsoftware.org/isdl.php"
-Write-Host ""
-Write-Host "La distribución portable ya está lista en: $DistDir"
-exit 1
+Write-Host "========================================" `
+    -ForegroundColor Green
+Write-Host " INSTALADOR MSI GENERADO" `
+    -ForegroundColor Green
+Write-Host "========================================" `
+    -ForegroundColor Green
+
+Write-Host "Archivo: $MsiFile"
+Write-Host "Version: $Version"
